@@ -22,6 +22,8 @@
 
 namespace OCA\GroupQuota\Quota;
 
+use OCA\GroupQuota\AuditLog\Operation;
+use OCP\EventDispatcher\IEventDispatcher;
 use OCP\Files\FileInfo;
 use OCP\IConfig;
 use OCP\IGroupManager;
@@ -31,6 +33,7 @@ class QuotaManager {
 	public function __construct(
 		private readonly IConfig $config,
 		private readonly IGroupManager $groupManager,
+		private readonly IEventDispatcher $eventDispatcher,
 	) {
 	}
 
@@ -51,6 +54,10 @@ class QuotaManager {
 
 	public function setGroupQuota(string $groupId, int $quota) {
 		$this->config->setAppValue('groupquota', 'quota_' . $groupId, (string)$quota);
+		$this->eventDispatcher->dispatchTyped(Operation::GroupQuotaUpdated->event('Quota of group %s was set to %s bytes', [
+			'groupId' => $groupId,
+			'quota' => $quota,
+		]));
 	}
 
 	public function getQuotaList() {
@@ -76,5 +83,8 @@ class QuotaManager {
 
 	public function deleteGroupQuota(string $groupId) {
 		$this->config->deleteAppValue('groupquota', 'quota_' . $groupId);
+		$this->eventDispatcher->dispatchTyped(Operation::GroupQuotaDeleted->event('Quota of group %s was deleted', [
+			'groupId' => $groupId,
+		]));
 	}
 }
