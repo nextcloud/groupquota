@@ -89,3 +89,12 @@ The new quota information will also be returned in the same format as from a `GE
 ## Limitations
 
 Only one group with quota set per user is supported, behavior for users with more then one group with quota set is undefined.
+
+## Audit log
+
+With the `admin_audit` app enabled, the following actions are written to the audit log:
+
+| Operation | Logged when |
+| --- | --- |
+| `groupquota.group_quota.updated` | The quota of a group is set (OCS API or `occ groupquota:set`) |
+| `groupquota.group_quota.deleted` | The quota of a group is removed (`occ groupquota:delete`) |

@@ -23,11 +23,14 @@ declare(strict_types=1);
 
 namespace OCA\groupquota\tests\Quota;
 
+use OCA\GroupQuota\AuditLog\Operation;
 use OCA\GroupQuota\Quota\QuotaManager;
+use OCP\EventDispatcher\IEventDispatcher;
 use OCP\Files\FileInfo;
 use OCP\IConfig;
 use OCP\IGroupManager;
 use OCP\IUser;
+use OCP\Log\Audit\CriticalActionPerformedEvent;
 use Test\TestCase;
 
 class QuotaManagerTest extends TestCase {
@@ -65,7 +68,7 @@ class QuotaManagerTest extends TestCase {
 			'bar' => ['asd', 'foo'],
 		]);
 
-		$quotaManager = new QuotaManager($config, $groupManager);
+		$quotaManager = new QuotaManager($config, $groupManager, $this->createMock(IEventDispatcher::class));
 
 		$this->assertEquals(1024, $quotaManager->getGroupQuota('foo'));
 		$this->assertEquals(FileInfo::SPACE_UNLIMITED, $quotaManager->getGroupQuota('asd'));
@@ -81,8 +84,58 @@ class QuotaManagerTest extends TestCase {
 			'bar' => ['asd'],
 		]);
 
-		$quotaManager = new QuotaManager($config, $groupManager);
+		$quotaManager = new QuotaManager($config, $groupManager, $this->createMock(IEventDispatcher::class));
 
 		$this->assertEquals(['', FileInfo::SPACE_UNLIMITED], $quotaManager->getUserQuota($this->getUser('bar')));
+	}
+
+	/**
+	 * @return \ArrayObject<int, CriticalActionPerformedEvent>
+	 */
+	private function captureEvents(IEventDispatcher $eventDispatcher): \ArrayObject {
+		$events = new \ArrayObject();
+		$eventDispatcher->method('dispatchTyped')
+			->willReturnCallback(function (CriticalActionPerformedEvent $event) use ($events): void {
+				$events[] = $event;
+			});
+		return $events;
+	}
+
+	private function assertOperation(Operation $operation, CriticalActionPerformedEvent $event): void {
+		if (method_exists($event, 'getOperation')) {
+			$this->assertSame($operation->value, $event->getOperation());
+		}
+	}
+
+	public function testSetGroupQuotaLogsAuditEvent(): void {
+		$config = $this->createMock(IConfig::class);
+		$config->expects($this->once())
+			->method('setAppValue')
+			->with('groupquota', 'quota_foo', '1024');
+		$eventDispatcher = $this->createMock(IEventDispatcher::class);
+		$events = $this->captureEvents($eventDispatcher);
+
+		(new QuotaManager($config, $this->getGroupManager([]), $eventDispatcher))->setGroupQuota('foo', 1024);
+
+		$this->assertCount(1, $events);
+		$this->assertSame('Quota of group %s was set to %s bytes', $events[0]->getLogMessage());
+		$this->assertSame(['groupId' => 'foo', 'quota' => 1024], $events[0]->getParameters());
+		$this->assertOperation(Operation::GroupQuotaUpdated, $events[0]);
+	}
+
+	public function testDeleteGroupQuotaLogsAuditEvent(): void {
+		$config = $this->createMock(IConfig::class);
+		$config->expects($this->once())
+			->method('deleteAppValue')
+			->with('groupquota', 'quota_foo');
+		$eventDispatcher = $this->createMock(IEventDispatcher::class);
+		$events = $this->captureEvents($eventDispatcher);
+
+		(new QuotaManager($config, $this->getGroupManager([]), $eventDispatcher))->deleteGroupQuota('foo');
+
+		$this->assertCount(1, $events);
+		$this->assertSame('Quota of group %s was deleted', $events[0]->getLogMessage());
+		$this->assertSame(['groupId' => 'foo'], $events[0]->getParameters());
+		$this->assertOperation(Operation::GroupQuotaDeleted, $events[0]);
 	}
 }
